@@ -1,0 +1,29 @@
+---
+node_exporter_version: "1.13.1"
+prometheus_version: "3.13.7"
+
+node_exporter_user: "node_exporter"
+node_exporter_group: "node_exporter"
+node_exporter_install_dir: "/opt/node_exporter-{{ node_exporter_version }}"
+node_exporter_listen_address: "127.0.0.1:9100"
+
+prometheus_user: "prometheus"
+prometheus_group: "prometheus"
+prometheus_install_dir: "/opt/prometheus-{{ prometheus_version }}"
+prometheus_config_dir: "/etc/prometheus"
+prometheus_data_dir: "/var/lib/prometheus"
+prometheus_alerts_file: "/etc/prometheus/alerts.yml"
+prometheus_config_file: "/etc/prometheus/prometheus.yml"
+prometheus_listen_address: "0.0.0.0:9090"
+
+scrape_interval: "20s"
+evaluation_interval: "20s"
+
+node_exporter_job_name: "node_exporter"
+node_exporter_target: "127.0.0.1:9100"
+
+shopcalc_job_name: "shopcalc"
+shopcalc_target: "localhost:8020"
+shopcalc_metrics_path: "/metrics"
+
+high_cpu_threshold: 60

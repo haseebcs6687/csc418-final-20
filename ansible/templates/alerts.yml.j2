@@ -1,0 +1,20 @@
+groups:
+  - name: shopcalc_alerts
+    rules:
+      - alert: AppDown
+        expr: up{job="{{ shopcalc_job_name }}"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'ShopCalc instance is down'
+          description: 'Target {% raw %}{{ $labels.instance }}{% endraw %} for job {{ shopcalc_job_name }} has been down for more than 1 minute.'
+
+      - alert: HighCPU
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > {{ high_cpu_threshold }}
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'High CPU usage detected'
+          description: 'CPU usage on {% raw %}{{ $labels.instance }}{% endraw %} is above {{ high_cpu_threshold }}% (current: {% raw %}{{ printf "%.1f" $value }}{% endraw %}%).'

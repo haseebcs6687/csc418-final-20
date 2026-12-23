@@ -1,0 +1,244 @@
+---
+- name: Install and configure node_exporter and Prometheus
+  hosts: all
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Create node_exporter system group
+      ansible.builtin.group:
+        name: "{{ node_exporter_group }}"
+        system: true
+        state: present
+
+    - name: Create node_exporter system user
+      ansible.builtin.user:
+        name: "{{ node_exporter_user }}"
+        group: "{{ node_exporter_group }}"
+        system: true
+        shell: /sbin/nologin
+        create_home: false
+        state: present
+
+    - name: Create prometheus system group
+      ansible.builtin.group:
+        name: "{{ prometheus_group }}"
+        system: true
+        state: present
+
+    - name: Create prometheus system user
+      ansible.builtin.user:
+        name: "{{ prometheus_user }}"
+        group: "{{ prometheus_group }}"
+        system: true
+        shell: /sbin/nologin
+        create_home: false
+        state: present
+
+    - name: Create Prometheus config directory
+      ansible.builtin.file:
+        path: "{{ prometheus_config_dir }}"
+        state: directory
+        owner: "{{ prometheus_user }}"
+        group: "{{ prometheus_group }}"
+        mode: "0755"
+
+    - name: Create Prometheus data directory
+      ansible.builtin.file:
+        path: "{{ prometheus_data_dir }}"
+        state: directory
+        owner: "{{ prometheus_user }}"
+        group: "{{ prometheus_group }}"
+        mode: "0755"
+
+    - name: Create node_exporter install directory
+      ansible.builtin.file:
+        path: "{{ node_exporter_install_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Check if node_exporter binary is already installed
+      ansible.builtin.stat:
+        path: "{{ node_exporter_install_dir }}/node_exporter"
+      register: node_exporter_bin
+
+    - name: Download node_exporter release archive
+      ansible.builtin.get_url:
+        url: "https://github.com/prometheus/node_exporter/releases/download/v{{ node_exporter_version }}/node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz"
+        dest: "/tmp/node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz"
+        mode: "0644"
+      when: not node_exporter_bin.stat.exists
+
+    - name: Extract node_exporter release archive
+      ansible.builtin.unarchive:
+        src: "/tmp/node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz"
+        dest: "{{ node_exporter_install_dir }}"
+        remote_src: true
+        extra_opts:
+          - --strip-components=1
+          - --no-same-owner
+          - --no-overwrite-dir
+      when: not node_exporter_bin.stat.exists
+
+    - name: Remove temporary node_exporter archive
+      ansible.builtin.file:
+        path: "/tmp/node_exporter-{{ node_exporter_version }}.linux-amd64.tar.gz"
+        state: absent
+      when: not node_exporter_bin.stat.exists
+
+    - name: Link node_exporter binary into /usr/local/bin
+      ansible.builtin.file:
+        src: "{{ node_exporter_install_dir }}/node_exporter"
+        dest: /usr/local/bin/node_exporter
+        state: link
+      notify: Restart node_exporter
+
+    - name: Create Prometheus install directory
+      ansible.builtin.file:
+        path: "{{ prometheus_install_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Check if Prometheus binary is already installed
+      ansible.builtin.stat:
+        path: "{{ prometheus_install_dir }}/prometheus"
+      register: prometheus_bin
+
+    - name: Download Prometheus release archive
+      ansible.builtin.get_url:
+        url: "https://github.com/prometheus/prometheus/releases/download/v{{ prometheus_version }}/prometheus-{{ prometheus_version }}.linux-amd64.tar.gz"
+        dest: "/tmp/prometheus-{{ prometheus_version }}.linux-amd64.tar.gz"
+        mode: "0644"
+      when: not prometheus_bin.stat.exists
+
+    - name: Extract Prometheus release archive
+      ansible.builtin.unarchive:
+        src: "/tmp/prometheus-{{ prometheus_version }}.linux-amd64.tar.gz"
+        dest: "{{ prometheus_install_dir }}"
+        remote_src: true
+        extra_opts:
+          - --strip-components=1
+          - --no-same-owner
+          - --no-overwrite-dir
+      when: not prometheus_bin.stat.exists
+
+    - name: Remove temporary Prometheus archive
+      ansible.builtin.file:
+        path: "/tmp/prometheus-{{ prometheus_version }}.linux-amd64.tar.gz"
+        state: absent
+      when: not prometheus_bin.stat.exists
+
+    - name: Link Prometheus binary into /usr/local/bin
+      ansible.builtin.file:
+        src: "{{ prometheus_install_dir }}/prometheus"
+        dest: /usr/local/bin/prometheus
+        state: link
+      notify: Restart prometheus
+
+    - name: Link promtool binary into /usr/local/bin
+      ansible.builtin.file:
+        src: "{{ prometheus_install_dir }}/promtool"
+        dest: /usr/local/bin/promtool
+        state: link
+
+    - name: Install node_exporter systemd unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/node_exporter.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Prometheus Node Exporter
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          User={{ node_exporter_user }}
+          Group={{ node_exporter_group }}
+          Type=simple
+          ExecStart=/usr/local/bin/node_exporter --web.listen-address={{ node_exporter_listen_address }}
+          Restart=on-failure
+
+          [Install]
+          WantedBy=multi-user.target
+      register: node_exporter_unit
+      notify: Restart node_exporter
+
+    - name: Install Prometheus systemd unit
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/prometheus.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Prometheus Monitoring Server
+          Wants=network-online.target
+          After=network-online.target
+
+          [Service]
+          User={{ prometheus_user }}
+          Group={{ prometheus_group }}
+          Type=simple
+          ExecStart=/usr/local/bin/prometheus --config.file={{ prometheus_config_file }} --storage.tsdb.path={{ prometheus_data_dir }} --web.listen-address={{ prometheus_listen_address }}
+          Restart=on-failure
+
+          [Install]
+          WantedBy=multi-user.target
+      register: prometheus_unit
+      notify: Restart prometheus
+
+    - name: Reload systemd when unit files change
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      when: node_exporter_unit.changed or prometheus_unit.changed
+
+    - name: Install Prometheus alert rules
+      ansible.builtin.template:
+        src: templates/alerts.yml.j2
+        dest: "{{ prometheus_alerts_file }}"
+        owner: "{{ prometheus_user }}"
+        group: "{{ prometheus_group }}"
+        mode: "0644"
+        validate: /usr/local/bin/promtool check rules %s
+      notify: Restart prometheus
+
+    - name: Install Prometheus configuration
+      ansible.builtin.template:
+        src: templates/prometheus.yml.j2
+        dest: "{{ prometheus_config_file }}"
+        owner: "{{ prometheus_user }}"
+        group: "{{ prometheus_group }}"
+        mode: "0644"
+        validate: /usr/local/bin/promtool check config %s
+      notify: Restart prometheus
+
+    - name: Ensure node_exporter service is started and enabled
+      ansible.builtin.systemd_service:
+        name: node_exporter
+        state: started
+        enabled: true
+
+    - name: Ensure Prometheus service is started and enabled
+      ansible.builtin.systemd_service:
+        name: prometheus
+        state: started
+        enabled: true
+
+  handlers:
+    - name: Restart node_exporter
+      ansible.builtin.systemd_service:
+        name: node_exporter
+        state: restarted
+        daemon_reload: true
+
+    - name: Restart prometheus
+      ansible.builtin.systemd_service:
+        name: prometheus
+        state: restarted
+        daemon_reload: true
